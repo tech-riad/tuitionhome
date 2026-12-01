@@ -24,4 +24,9 @@ Route::post('/admin/package-amount/{id}', [SettingController::class, 'updatePack
 Route::get('/admin/package-amount', [SettingController::class, 'packageAmount'])->name('admin.package.amount');
 Route::post('/admin/package-add', [SettingController::class, 'addPackageAmount'])->name('admin.package.add');
 
+Route::get('/admin/popup-system', [SettingController::class, 'popupSystem'])->name('admin.popup.system');
+Route::post('/admin/popup-system', [SettingController::class, 'addPopupSystem'])->name('admin.popup.system.add');
+Route::put('/admin/popup-system/{id}', [SettingController::class, 'updatePopupSystem'])->name('admin.popup.system.update');
+Route::delete('/admin/popup-system/{id}', [SettingController::class, 'deletePopupSystem'])->name('admin.popup.system.delete');
+
 });

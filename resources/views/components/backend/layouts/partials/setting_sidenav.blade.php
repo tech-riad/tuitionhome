@@ -43,6 +43,11 @@
                   <i class='fas fa-certificate'></i>
                   Package Amount</a>
             </li>
+            <li class="nav-item">
+                <a class="nav-link" href="{{ route('admin.popup.system') }}">
+                  <i class='fas fa-window-restore'></i>
+                  Popup System</a>
+            </li>
           </ul>
 
 

@@ -16,15 +16,18 @@ use App\Models\DuePayments;
 use App\Models\PackageAmount;
 use App\Models\ParentPersonalInfo;
 use App\Models\Parents;
+use App\Models\PopupSystem;
 use App\Models\SocialMedia;
 use App\Models\Tutor;
 use App\Models\TutorConvertParent;
 use App\Models\User;
 use App\Models\WebSetting;
+use App\Services\PopupMediaStorage;
 use Faker\Provider\UserAgent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Maatwebsite\Excel\Facades\Excel;
 use Spatie\Permission\Models\Permission;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +66,127 @@ class SettingController extends Controller
     {
         $packageAmounts = PackageAmount::all();
         return view('backend.setting.package_amount', compact('packageAmounts'));
+    }
+
+    public function popupSystem()
+    {
+        $popupSystems = PopupSystem::with('packageAmount')->latest()->get();
+        $packageAmounts = PackageAmount::orderBy('package_name')->get();
+
+        return view('backend.setting.popup_system', compact('popupSystems', 'packageAmounts'));
+    }
+
+    public function addPopupSystem(Request $request)
+    {
+        $validated = $request->validate([
+            'package_amount_id' => 'required|integer|exists:package_amounts,id',
+            'title' => 'nullable|string|max:255',
+            'popup_type' => 'required|in:popup,property',
+            'placement_url' => 'nullable|string|max:255',
+            'navigate_link' => 'nullable|string|max:255',
+            'audience_type' => 'required|in:tutor,parents,all',
+            'status' => 'required|in:1,0',
+        ] + $this->popupMediaRules());
+
+        $imagePath = $request->hasFile('image')
+            ? app(PopupMediaStorage::class)->store($request->file('image'))
+            : null;
+
+        PopupSystem::create([
+            'package_amount_id' => $validated['package_amount_id'],
+            'title' => $validated['title'] ?? null,
+            'popup_type' => $validated['popup_type'],
+            'placement_url' => $validated['placement_url'] ?? null,
+            'navigate_link' => $validated['navigate_link'] ?? null,
+            'audience_type' => $validated['audience_type'],
+            'status' => $validated['status'],
+            'image' => $imagePath,
+        ]);
+
+        return redirect()->route('admin.popup.system')->with('success', 'Popup system saved successfully.');
+    }
+
+    public function updatePopupSystem(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'package_amount_id' => 'required|integer|exists:package_amounts,id',
+            'title' => 'nullable|string|max:255',
+            'popup_type' => 'required|in:popup,property',
+            'placement_url' => 'nullable|string|max:255',
+            'navigate_link' => 'nullable|string|max:255',
+            'audience_type' => 'required|in:tutor,parents,all',
+            'status' => 'required|in:1,0',
+        ] + $this->popupMediaRules());
+
+        $popupSystem = PopupSystem::findOrFail($id);
+        $oldImagePath = $popupSystem->image;
+
+        $popupSystem->fill([
+            'package_amount_id' => $validated['package_amount_id'],
+            'title' => $validated['title'] ?? null,
+            'popup_type' => $validated['popup_type'],
+            'placement_url' => $validated['placement_url'] ?? null,
+            'navigate_link' => $validated['navigate_link'] ?? null,
+            'audience_type' => $validated['audience_type'],
+            'status' => $validated['status'],
+        ]);
+
+        if ($request->hasFile('image')) {
+            $popupSystem->image = app(PopupMediaStorage::class)->store($request->file('image'));
+        }
+
+        $popupSystem->save();
+
+        if ($request->hasFile('image') && $oldImagePath
+            && Storage::disk('r2')->exists($oldImagePath)
+            && !Storage::disk('r2')->delete($oldImagePath)) {
+            Log::warning('Popup image replaced, but the previous image could not be deleted.', [
+                'popup_system_id' => $popupSystem->id,
+                'image_path' => $oldImagePath,
+            ]);
+
+            return redirect()->route('admin.popup.system')
+                ->with('warning', 'Popup updated, but the previous image could not be deleted.');
+        }
+
+        return redirect()->route('admin.popup.system')->with('success', 'Popup system updated successfully.');
+    }
+
+    public function deletePopupSystem($id)
+    {
+        $popupSystem = PopupSystem::findOrFail($id);
+        $imagePath = $popupSystem->image;
+        $popupSystem->delete();
+
+        if ($imagePath && Storage::disk('r2')->exists($imagePath)
+            && !Storage::disk('r2')->delete($imagePath)) {
+            Log::warning('Popup system was deleted, but its image could not be deleted.', [
+                'popup_system_id' => $id,
+                'image_path' => $imagePath,
+            ]);
+
+            return redirect()->route('admin.popup.system')
+                ->with('warning', 'Popup deleted, but its image could not be deleted.');
+        }
+
+        return redirect()->route('admin.popup.system')->with('success', 'Popup system deleted successfully.');
+    }
+
+    private function popupMediaRules(): array
+    {
+        return [
+            'image' => [
+                'nullable',
+                'file',
+                'mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/x-msvideo,video/webm,video/x-matroska,video/3gpp,video/3gpp2',
+                'max:102400',
+                function ($attribute, $file, $fail) {
+                    if (strpos($file->getMimeType() ?: '', 'image/') === 0 && $file->getSize() > 2 * 1024 * 1024) {
+                        $fail('Images must be 2 MB or smaller.');
+                    }
+                },
+            ],
+        ];
     }
 
     public function updatePackageAmount(Request $request, $id)
