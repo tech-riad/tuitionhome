@@ -60,15 +60,15 @@ class TutorSmsController extends Controller
     {
         $phone = Auth::user()->phone;
 
-        $sms = Sms::where('phone', $phone)->get();
-        $advanceSearchSms = AdvanceSearchSms::where('phone', $phone)->get();
+        $sms = Sms::with('user:id,name')->where('phone', $phone)->get();
+        $advanceSearchSms = AdvanceSearchSms::with('user:id,name')->where('phone', $phone)->get();
         $paidsms = JobSms::where('tutor_phone', $phone)->get();
 
         // Format sms
         $formattedSms = $sms->map(function ($item) {
             return [
                 'id' => $item->id,
-                'send_by' => $item->user->name, // Assuming send_by is a foreign key referencing the name of the sender
+                'send_by' => optional($item->user)->name,
                 'job_id' => $item->job_id,
                 'user_id' => $item->user_id,
                 'phone' => $item->phone,
@@ -84,7 +84,7 @@ class TutorSmsController extends Controller
         $formattedAdvanceSearchSms = $advanceSearchSms->map(function ($item) {
             return [
                 'id' => $item->id,
-                'send_by' => $item->user->name, // Assuming send_by is a foreign key referencing the name of the sender
+                'send_by' => optional($item->user)->name,
                 'is_send' => $item->is_send,
                 'body' => $item->body,
                 'phone' => $item->phone,
