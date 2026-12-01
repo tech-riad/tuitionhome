@@ -10,6 +10,7 @@ use App\Models\Degree;
 use App\Models\Department;
 use App\Models\PackageAmount;
 use App\Models\PopupImage;
+use App\Models\PopupSystem;
 use App\Models\PwaDownload;
 use App\Models\Study;
 use App\Models\TeachingMethod;
@@ -131,16 +132,10 @@ class ConfigController extends Controller
 
     public function popupImageGet()
     {
-        $popup = PopupImage::where('status', 1)->get();
+        $popupImages = PopupImage::where('status', 1)->get();
+        $popupSystems = PopupSystem::where('status', 1)->get();
 
-        if ($popup->isEmpty()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No active popup found'
-            ]);
-        }
-
-        $popup->transform(function ($item) {
+        $popupImages->transform(function ($item) {
             $item->image = $item->image
                 ? (str_starts_with($item->image, 'uploads/')
                     ? Storage::disk('r2')->url($item->image)
@@ -149,6 +144,25 @@ class ConfigController extends Controller
 
             return $item;
         });
+
+        $popupSystems->transform(function ($item) {
+            $item->user_type = $item->audience_type;
+            $item->click_type = $item->popup_type;
+            $item->image = $item->image
+                ? Storage::disk('r2')->url($item->image)
+                : null;
+
+            return $item;
+        });
+
+        $popup = $popupImages->concat($popupSystems)->values();
+
+        if ($popup->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No active popup found'
+            ]);
+        }
 
         return response()->json([
             'success' => true,
