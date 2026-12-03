@@ -9,6 +9,18 @@
     @if(session('message'))
     <p class="alert alert-success">{{ session('message') }}</p>
     @endif
+    @if(session('security_status'))
+    <p class="alert alert-success">{{ session('security_status') }}</p>
+    @endif
+    @if($errors->any())
+    <div class="alert alert-danger">
+        <ul class="mb-0">
+            @foreach($errors->all() as $error)
+            <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    </div>
+    @endif
 
     <div class="col-md-12 ms-sm-auto col-lg-12" style="margin-top: 62px">
         <!-- mini nav starts here -->
@@ -20,6 +32,71 @@
         </div>
         <div class="card-header">
             <a href="" class="btn btn-info btn-sm" data-toggle="modal" data-target="#deskAdd" > <i class="fas fa-plus-circle"></i> Add Desk</a>
+        </div>
+
+        <div class="card m-3">
+            <div class="card-header"><strong>Employee Login Security</strong></div>
+            <div class="card-body">
+                <form method="POST" action="{{ route('admin.employee.login.security.update') }}">
+                    @csrf
+                    <div class="form-check mb-2">
+                        <input type="hidden" name="user_agent_enabled" value="0">
+                        <input class="form-check-input" type="checkbox" id="user_agent_enabled"
+                            name="user_agent_enabled" value="1"
+                            {{ old('user_agent_enabled', $securitySettings->user_agent_enabled) ? 'checked' : '' }}>
+                        <label class="form-check-label" for="user_agent_enabled">Enable existing User-Agent security</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input type="hidden" name="ip_enabled" value="0">
+                        <input class="form-check-input" type="checkbox" id="ip_enabled"
+                            name="ip_enabled" value="1"
+                            {{ old('ip_enabled', $securitySettings->ip_enabled) ? 'checked' : '' }}>
+                        <label class="form-check-label" for="ip_enabled">Enable allowed real IP security</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Save Security Settings</button>
+                </form>
+
+                <hr>
+                <form method="POST" action="{{ route('admin.employee.login.security.ip.add') }}" class="form-inline">
+                    @csrf
+                    <div class="form-group mr-2">
+                        <label for="ip_address" class="sr-only">Allowed public IP address</label>
+                        <input type="text" class="form-control" id="ip_address" name="ip_address"
+                            value="{{ old('ip_address') }}" placeholder="ISP-provided static public IP" required>
+                    </div>
+                    <button type="submit" class="btn btn-info btn-sm">Add Allowed IP</button>
+                </form>
+                <small class="form-text text-muted mt-2">
+                    Add the public IP shown by your internet connection provider. If both checks are enabled, both must match.
+                    If the site is behind a reverse proxy, configure its exact IP address(es) in the server's
+                    <code>TRUSTED_PROXIES</code> environment variable so Laravel can identify the client IP safely.
+                </small>
+
+                @if($allowedIps->isNotEmpty())
+                <div class="table-responsive mt-3">
+                    <table class="table table-sm">
+                        <thead>
+                            <tr><th>Allowed public IP</th><th>Action</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach($allowedIps as $allowedIp)
+                            <tr>
+                                <td>{{ $allowedIp->ip_address }}</td>
+                                <td>
+                                    <form method="POST" action="{{ route('admin.employee.login.security.ip.delete', $allowedIp->id) }}"
+                                        onsubmit="return confirm('Remove this allowed IP?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @endif
+            </div>
         </div>
 
         <div class="modal fade" id="deskAdd" tabindex="-1" role="dialog" aria-labelledby="exampleModalLabel" aria-hidden="true">

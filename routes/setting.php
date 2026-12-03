@@ -8,6 +8,9 @@ Route::middleware(['auth'])->group(function () {
 
 Route::get('/admin/user-agent', [SettingController::class, 'userAgent'])->name('admin.user.agent')->middleware('auth')->middleware('permission:user-agent');
 Route::post('/admin/user-agent-add', [SettingController::class, 'userAgentAdd'])->name('admin.user.agent.add')->middleware('auth')->middleware('permission:user-agent-add');
+Route::post('/admin/employee-login-security', [SettingController::class, 'updateEmployeeLoginSecurity'])->name('admin.employee.login.security.update')->middleware('permission:user-agent-add');
+Route::post('/admin/employee-login-security/allowed-ip', [SettingController::class, 'addEmployeeAllowedIp'])->name('admin.employee.login.security.ip.add')->middleware('permission:user-agent-add');
+Route::delete('/admin/employee-login-security/allowed-ip/{id}', [SettingController::class, 'deleteEmployeeAllowedIp'])->name('admin.employee.login.security.ip.delete')->middleware('permission:user-agent-add');
 
 
 

@@ -13,6 +13,8 @@ use App\Http\Controllers\Controller;
 use App\Models\ApplicationPayment;
 use App\Models\DeskNumber;
 use App\Models\DuePayments;
+use App\Models\EmployeeAllowedIp;
+use App\Models\EmployeeLoginSecuritySetting;
 use App\Models\PackageAmount;
 use App\Models\ParentPersonalInfo;
 use App\Models\Parents;
@@ -23,6 +25,7 @@ use App\Models\TutorConvertParent;
 use App\Models\User;
 use App\Models\WebSetting;
 use App\Services\PopupMediaStorage;
+use App\Services\EmployeeLoginSecurity;
 use Faker\Provider\UserAgent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -314,7 +317,22 @@ class SettingController extends Controller
         $currentRoute = \Route::currentRouteName();
         $paginationLimit = $request->get('pagination_limit', 10);
         $userAgent = DeskNumber::orderBy('id', 'desc')->paginate(20);
-        return view('backend.setting.user_agent',compact('userAgent','currentRoute','paginationLimit'));
+        $securitySettings = EmployeeLoginSecuritySetting::first();
+        if (!$securitySettings) {
+            $securitySettings = new EmployeeLoginSecuritySetting([
+                'user_agent_enabled' => true,
+                'ip_enabled' => false,
+            ]);
+        }
+        $allowedIps = EmployeeAllowedIp::orderBy('ip_address')->get();
+
+        return view('backend.setting.user_agent', compact(
+            'userAgent',
+            'currentRoute',
+            'paginationLimit',
+            'securitySettings',
+            'allowedIps'
+        ));
     }
 
     public function userAgentAdd(Request $request)
@@ -331,6 +349,48 @@ class SettingController extends Controller
         $userAgent->save();
 
         return response()->json(['status' => true, 'message' => 'User Agent added successfully!']);
+    }
+
+    public function updateEmployeeLoginSecurity(Request $request)
+    {
+        $request->validate([
+            'user_agent_enabled' => 'nullable|boolean',
+            'ip_enabled' => 'nullable|boolean',
+        ]);
+
+        EmployeeLoginSecuritySetting::updateOrCreate(
+            ['id' => 1],
+            [
+                'user_agent_enabled' => $request->boolean('user_agent_enabled'),
+                'ip_enabled' => $request->boolean('ip_enabled'),
+            ]
+        );
+
+        return redirect()->route('admin.user.agent')->with('security_status', 'Employee login security updated.');
+    }
+
+    public function addEmployeeAllowedIp(Request $request, EmployeeLoginSecurity $employeeLoginSecurity)
+    {
+        $validated = $request->validate([
+            'ip_address' => 'required|ip',
+        ]);
+        $ipAddress = $employeeLoginSecurity->normalizeIp($validated['ip_address']);
+
+        if (EmployeeAllowedIp::where('ip_address', $ipAddress)->exists()) {
+            return redirect()->route('admin.user.agent')
+                ->withErrors(['ip_address' => 'This IP address is already in the allow-list.']);
+        }
+
+        EmployeeAllowedIp::create(['ip_address' => $ipAddress]);
+
+        return redirect()->route('admin.user.agent')->with('security_status', 'Allowed IP added.');
+    }
+
+    public function deleteEmployeeAllowedIp($id)
+    {
+        EmployeeAllowedIp::findOrFail($id)->delete();
+
+        return redirect()->route('admin.user.agent')->with('security_status', 'Allowed IP removed.');
     }
 
     public function convertParentIndex(Request $request)

@@ -3,11 +3,10 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Models\DeskNumber;
 use App\Models\UserLoginLog;
 use App\Services\AdnSmsService;
+use App\Services\EmployeeLoginSecurity;
 use Carbon\Carbon;
-use Faker\Provider\UserAgent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
@@ -16,9 +15,12 @@ class EmployeeController extends Controller
 {
 
     private $adnSmsService;
-    public function __construct( AdnSmsService $adnSmsService)
+    private $employeeLoginSecurity;
+
+    public function __construct(AdnSmsService $adnSmsService, EmployeeLoginSecurity $employeeLoginSecurity)
     {
         $this->adnSmsService = $adnSmsService;
+        $this->employeeLoginSecurity = $employeeLoginSecurity;
     }
 
     public function Emlogin()
@@ -56,11 +58,7 @@ class EmployeeController extends Controller
 
                 return redirect()->route('employee.otp')->with('message', 'Enter OTP to proceed.');
             } else {
-
-                $em_user_agent = $request->header('User-Agent');
-                $userAgents = DeskNumber::pluck('user_agent');
-
-                if ($userAgents->contains($em_user_agent)) {
+                if ($this->employeeLoginSecurity->allows($request->header('User-Agent'), $request->ip())) {
                     $this->logUserLogin($user, $request);
                     return redirect()->route('employee.dashboard');
                 } else {
