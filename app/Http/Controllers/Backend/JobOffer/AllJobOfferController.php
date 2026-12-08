@@ -1272,8 +1272,11 @@ class AllJobOfferController extends Controller
 
 
 
-           $latest_tutors = Tutor::orderBy('created_at', 'desc')
-                ->take(30)
+           $latest_tutors = Tutor::whereIn('id', $t_id)
+                ->where('is_active', 1)
+                ->where('is_sms', 1)
+                ->orderBy('created_at', 'desc')
+                ->take((int) $smsLimit->latest_created_input)
                 ->pluck('id');
 
             $tutors = Tutor::with([
@@ -1673,7 +1676,12 @@ class AllJobOfferController extends Controller
             $tutorQuery->orderByDesc('created_at')
                 ->take((int) optional($smsLimit)->latest_created_input);
         } elseif ($tutorType === '2nd_latest_created_tutor') {
-            $latestTutorIds = Tutor::orderByDesc('created_at')->take(30)->pluck('id');
+            $matchingTutorIds = (clone $tutorQuery)->where('is_sms', 1)->pluck('tutors.id');
+            $latestTutorIds = Tutor::whereIn('id', $matchingTutorIds)
+                ->where('is_sms', 1)
+                ->orderByDesc('created_at')
+                ->take((int) optional($smsLimit)->latest_created_input)
+                ->pluck('id');
             $tutorQuery->where('is_sms', 1)
                 ->whereNotIn('tutors.id', $latestTutorIds)
                 ->orderByDesc('created_at')
