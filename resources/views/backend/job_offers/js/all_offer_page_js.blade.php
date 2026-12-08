@@ -158,7 +158,7 @@ function openAreaSearch(jobId) {
   $('body').attr("style", "overflow:auto");
   $('#actionModal').hide();
   $('#actionModal').modal('hide');
-  $('#areaSearchRadius').val('1');
+  $('#areaSearchRadius').val('0.5');
   $('#areaTutorType').val('All_tutor');
   $('#areaTutorCount').text('0 tutors found');
   $('#areaSendSmsCount').text('0');

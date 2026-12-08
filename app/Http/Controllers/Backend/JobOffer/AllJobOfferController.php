@@ -1539,7 +1539,7 @@ class AllJobOfferController extends Controller
     {
         $validated = $request->validate([
             'job_id' => 'required|integer|exists:job_offers,id',
-            'radius' => 'required|integer|between:1,10',
+            'radius' => 'required|numeric|between:0.5,10',
             'types' => 'nullable|in:All_tutor,Latest_created_tutor,2nd_latest_created_tutor,Random_tutor,Bottom_tutor,Premium_tutor,2nd_bottom_tutor',
         ]);
 
@@ -1560,7 +1560,7 @@ class AllJobOfferController extends Controller
 
         $latitude = (float) $jobOffer->lat;
         $longitude = (float) $jobOffer->long;
-        $radiusKm = (int) $validated['radius'];
+        $radiusKm = (float) $validated['radius'];
         $distanceExpression = '(6371 * 2 * ASIN(SQRT(POWER(SIN(RADIANS(tutors.`lat` - ?) / 2), 2) + COS(RADIANS(?)) * COS(RADIANS(tutors.`lat`)) * POWER(SIN(RADIANS(tutors.`long` - ?) / 2), 2))))';
         $distanceBindings = [$latitude, $latitude, $longitude];
         $latitudeDelta = $radiusKm / 110.574;
