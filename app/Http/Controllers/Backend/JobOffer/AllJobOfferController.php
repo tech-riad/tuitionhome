@@ -1542,7 +1542,7 @@ class AllJobOfferController extends Controller
     {
         $validated = $request->validate([
             'job_id' => 'required|integer|exists:job_offers,id',
-            'radius' => 'required|numeric|between:0.5,10',
+            'radius' => 'required|numeric|between:0.2,5',
             'types' => 'nullable|in:All_tutor,Latest_created_tutor,2nd_latest_created_tutor,Random_tutor,Bottom_tutor,Premium_tutor,2nd_bottom_tutor',
         ]);
 
@@ -1566,7 +1566,8 @@ class AllJobOfferController extends Controller
         $radiusKm = (float) $validated['radius'];
         $distanceExpression = '(6371 * 2 * ASIN(SQRT(POWER(SIN(RADIANS(tutors.`lat` - ?) / 2), 2) + COS(RADIANS(?)) * COS(RADIANS(tutors.`lat`)) * POWER(SIN(RADIANS(tutors.`long` - ?) / 2), 2))))';
         $distanceBindings = [$latitude, $latitude, $longitude];
-        $latitudeDelta = $radiusKm / 110.574;
+        $candidateRadiusKm = min(10, max($radiusKm * 2, 2));
+        $latitudeDelta = $candidateRadiusKm / 110.574;
         $minimumLatitude = max(-90, $latitude - $latitudeDelta);
         $maximumLatitude = min(90, $latitude + $latitudeDelta);
         $maximumAbsoluteLatitude = max(abs($minimumLatitude), abs($maximumLatitude));
@@ -1622,7 +1623,6 @@ class AllJobOfferController extends Controller
         }
 
         $tutorQuery
-            ->whereRaw($distanceExpression . ' <= ?', array_merge($distanceBindings, [$radiusKm]))
             ->where('is_active', 1)
             ->when($jobOffer->tutor_gender !== 'any', function ($query) use ($jobOffer) {
                 $query->where('gender', $jobOffer->tutor_gender);
@@ -1671,10 +1671,9 @@ class AllJobOfferController extends Controller
 
         if ($tutorType === 'Premium_tutor') {
             $tutorQuery->where('is_premium', 1)
-                ->take((int) optional($smsLimit)->premium);
+                ->orderByDesc('created_at');
         } elseif ($tutorType === 'Latest_created_tutor') {
-            $tutorQuery->orderByDesc('created_at')
-                ->take((int) optional($smsLimit)->latest_created_input);
+            $tutorQuery->orderByDesc('created_at');
         } elseif ($tutorType === '2nd_latest_created_tutor') {
             $matchingTutorIds = (clone $tutorQuery)->where('is_sms', 1)->pluck('tutors.id');
             $latestTutorIds = Tutor::whereIn('id', $matchingTutorIds)
@@ -1684,25 +1683,21 @@ class AllJobOfferController extends Controller
                 ->pluck('id');
             $tutorQuery->where('is_sms', 1)
                 ->whereNotIn('tutors.id', $latestTutorIds)
-                ->orderByDesc('created_at')
-                ->take((int) optional($smsLimit)->second_latest_created);
+                ->orderByDesc('created_at');
         } elseif ($tutorType === 'Random_tutor') {
             $tutorQuery->where('created_at', '>', '2023-01-01 00:00:00')
                 ->where('is_sms', 1)
-                ->inRandomOrder()
-                ->take((int) optional($smsLimit)->random);
+                ->inRandomOrder();
         } elseif ($tutorType === 'Bottom_tutor') {
-            $tutorQuery->orderBy('created_at')
-                ->take((int) optional($smsLimit)->second_bottom);
+            $tutorQuery->orderBy('created_at');
         } elseif ($tutorType === '2nd_bottom_tutor') {
             $tutorQuery->where('created_at', '<', '2022-01-01 00:00:00')
-                ->take((int) optional($smsLimit)->second_bottom);
+                ->orderBy('created_at');
         } else {
-            $tutorQuery->orderBy('distance_km')
-                ->take(200);
+            $tutorQuery->orderBy('distance_km');
         }
 
-        $tutors = $tutorQuery->get();
+        $tutors = $tutorQuery->limit(500)->get();
 
         if ($tutors->isEmpty()) {
             return response()->json([
@@ -1725,6 +1720,8 @@ class AllJobOfferController extends Controller
                 'tutor_location' => optional(optional($tutor->tutor_personal_info)->location)->name,
                 'tutor_city' => optional(optional($tutor->tutor_personal_info)->city)->name,
                 'distance_km' => round((float) $tutor->distance_km, 1),
+                'lat' => $tutor->lat,
+                'long' => $tutor->long,
             ];
         });
 
@@ -1742,6 +1739,17 @@ class AllJobOfferController extends Controller
             'job_id' => $jobOffer->id,
             'count' => $tutorsWithDetails->count(),
             'requestType' => $tutorType,
+            'job_lat' => $latitude,
+            'job_long' => $longitude,
+            'limits' => [
+                'All_tutor' => 200,
+                'Latest_created_tutor' => (int) optional($smsLimit)->latest_created_input,
+                '2nd_latest_created_tutor' => (int) optional($smsLimit)->second_latest_created,
+                'Random_tutor' => (int) optional($smsLimit)->random,
+                'Bottom_tutor' => (int) optional($smsLimit)->bottom,
+                'Premium_tutor' => (int) optional($smsLimit)->premium,
+                '2nd_bottom_tutor' => (int) optional($smsLimit)->second_bottom,
+            ],
         ]);
     }
 

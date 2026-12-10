@@ -158,7 +158,7 @@ function openAreaSearch(jobId) {
   $('body').attr("style", "overflow:auto");
   $('#actionModal').hide();
   $('#actionModal').modal('hide');
-  $('#areaSearchRadius').val('0.5');
+  $('#areaSearchRadius').val('0.2');
   $('#areaTutorType').val('All_tutor');
   $('#areaTutorCount').text('0 tutors found');
   $('#areaSendSmsCount').text('0');
@@ -169,6 +169,54 @@ function openAreaSearch(jobId) {
 function classifyAreaTutors(type) {
   $('#areaTutorType').val(type);
   runAreaSearch();
+}
+
+function calculateRoadDistances(tutors, destination, radius) {
+  if (!window.google || !google.maps || !google.maps.DistanceMatrixService) {
+    return Promise.reject(new Error('Google Maps could not be loaded.'));
+  }
+
+  const distanceService = new google.maps.DistanceMatrixService();
+  const batches = [];
+
+  for (let i = 0; i < tutors.length; i += 25) {
+    batches.push(tutors.slice(i, i + 25));
+  }
+
+  return Promise.all(batches.map(function (batch) {
+    return new Promise(function (resolve, reject) {
+      distanceService.getDistanceMatrix({
+        origins: batch.map(function (tutor) {
+          return new google.maps.LatLng(Number(tutor.lat || 0), Number(tutor.long || 0));
+        }),
+        destinations: [new google.maps.LatLng(destination.lat, destination.lng)],
+        travelMode: google.maps.TravelMode.DRIVING,
+        unitSystem: google.maps.UnitSystem.METRIC,
+      }, function (response, status) {
+        if (status !== google.maps.DistanceMatrixStatus.OK) {
+          reject(new Error('Road distance search failed.'));
+          return;
+        }
+
+        const indexedTutors = batch.map(function (tutor, index) {
+          const element = response.rows[index] && response.rows[index].elements[0];
+          if (!element || element.status !== 'OK') {
+            return null;
+          }
+
+          const distanceKm = element.distance.value / 1000;
+          if (distanceKm <= radius) {
+            return Object.assign({}, tutor, { distance_km: distanceKm });
+          }
+          return null;
+        }).filter(function (tutor) { return tutor !== null; });
+
+        resolve(indexedTutors);
+      });
+    });
+  })).then(function (batchesResult) {
+    return batchesResult.flat();
+  });
 }
 
 function runAreaSearch() {
@@ -188,18 +236,40 @@ function runAreaSearch() {
       $('#areaTutorsDiv').html('<p class="text-muted">Searching tutors by profile location...</p>');
       $('#areaTutorCount').text('Searching...');
     },
-    success: function (response) {
+    success: async function (response) {
       if (!response.status) {
         $('#areaTutorsDiv').html('<p class="text-danger">' + (response.message || 'No tutors found.') + '</p>');
         $('#areaTutorCount').text('0 tutors found');
         return;
       }
 
-      const tutors = response.tutors || [];
+      let tutors = response.tutors || [];
       const tutorSmsArray = Array.isArray(response.tutor_sms)
         ? response.tutor_sms.map(function (phone) { return String(phone); })
         : [];
-      $('#areaTutorCount').text((response.count || tutors.length) + ' tutors found');
+
+      try {
+        tutors = await calculateRoadDistances(
+          tutors,
+          { lat: Number(response.job_lat), lng: Number(response.job_long) },
+          Number(radius)
+        );
+
+        const limits = response.limits || {};
+        const limit = Number(limits[tutorType] || 200);
+        tutors.sort(function (a, b) {
+          return Number(a.distance_km) - Number(b.distance_km);
+        });
+        if (limit > 0) {
+          tutors = tutors.slice(0, limit);
+        }
+      } catch (error) {
+        $('#areaTutorsDiv').html('<p class="text-danger">' + error.message + '</p>');
+        $('#areaTutorCount').text('0 tutors found');
+        return;
+      }
+
+      $('#areaTutorCount').text(tutors.length + ' tutors found');
       $('#areaSendSmsCount').text(response.all_sms_number || 0);
 
       let html = '';

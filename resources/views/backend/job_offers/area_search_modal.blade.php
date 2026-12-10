@@ -37,9 +37,12 @@
                     <div>
                         <label for="areaSearchRadius" class="form-label mb-1">Radius</label>
                         <select id="areaSearchRadius" class="form-select shadow-none rounded-3">
-                            @for($radius = 0.5; $radius <= 10; $radius += 0.5)
-                                <option value="{{ $radius }}">{{ rtrim(rtrim(number_format($radius, 1, '.', ''), '0'), '.') }} km</option>
+                            @for($radiusTenths = 2; $radiusTenths <= 30; $radiusTenths += 2)
+                                <option value="{{ $radiusTenths / 10 }}">{{ number_format($radiusTenths / 10, 1) }} km</option>
                             @endfor
+                            <option value="3.5">3.5 km</option>
+                            <option value="4.5">4.5 km</option>
+                            <option value="5">5 km</option>
                         </select>
                     </div>
                     <button type="button" class="btn btn-success" onclick="runAreaSearch()">Search Area</button>
