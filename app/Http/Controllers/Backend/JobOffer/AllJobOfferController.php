@@ -1598,7 +1598,7 @@ class AllJobOfferController extends Controller
             ->whereNotNull('tutors.lat')
             ->whereNotNull('tutors.long')
             ->whereBetween('tutors.lat', [$minimumLatitude, $maximumLatitude])
-            // Road distance cannot be shorter than the direct geographic distance; use it to reduce route lookups.
+            // Apply the selected radius using direct geographic distance (Haversine).
             ->whereRaw($distanceExpression . ' <= ?', array_merge($distanceBindings, [$radiusKm]));
 
         if ($minimumLatitude > -90 && $maximumLatitude < 90) {

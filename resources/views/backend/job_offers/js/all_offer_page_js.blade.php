@@ -171,82 +171,10 @@ function classifyAreaTutors(type) {
   runAreaSearch();
 }
 
-function calculateRoadDistances(tutors, destination, radius, onBatchComplete) {
-  if (!window.google || !google.maps || !google.maps.DistanceMatrixService) {
-    return Promise.reject(new Error('Google Maps could not be loaded.'));
-  }
-
-  const distanceService = new google.maps.DistanceMatrixService();
-  const batches = [];
-
-  for (let i = 0; i < tutors.length; i += 25) {
-    batches.push(tutors.slice(i, i + 25));
-  }
-
-  let completedCount = 0;
-  return Promise.all(batches.map(function (batch) {
-    return new Promise(function (resolve, reject) {
-      let settled = false;
-      const timeout = setTimeout(function () {
-        if (!settled) {
-          settled = true;
-          reject(new Error('Road distance request timed out. Check Google Maps API access and try again.'));
-        }
-      }, 20000);
-
-      try {
-        distanceService.getDistanceMatrix({
-          origins: batch.map(function (tutor) {
-            return new google.maps.LatLng(Number(tutor.lat || 0), Number(tutor.long || 0));
-          }),
-          destinations: [new google.maps.LatLng(destination.lat, destination.lng)],
-          travelMode: google.maps.TravelMode.DRIVING,
-          unitSystem: google.maps.UnitSystem.METRIC,
-        }, function (response, status) {
-          if (settled) {
-            return;
-          }
-
-          settled = true;
-          clearTimeout(timeout);
-          if (status !== google.maps.DistanceMatrixStatus.OK) {
-            reject(new Error('Road distance lookup failed (' + status + ').'));
-            return;
-          }
-
-          const indexedTutors = batch.map(function (tutor, index) {
-            const element = response.rows[index] && response.rows[index].elements[0];
-            if (!element || element.status !== 'OK') {
-              return null;
-            }
-
-            const distanceKm = element.distance.value / 1000;
-            if (distanceKm <= radius) {
-              return Object.assign({}, tutor, { distance_km: distanceKm });
-            }
-            return null;
-          }).filter(function (tutor) { return tutor !== null; });
-
-          completedCount += batch.length;
-          onBatchComplete(indexedTutors, completedCount, tutors.length);
-          resolve(indexedTutors);
-        });
-      } catch (error) {
-        clearTimeout(timeout);
-        settled = true;
-        reject(error);
-      }
-    });
-  })).then(function (batchesResult) {
-    return batchesResult.flat();
-  });
-}
-
-function renderAreaTutors(tutors, tutorSmsArray, append, disableSelection) {
+function renderAreaTutors(tutors, tutorSmsArray) {
   let html = '';
   for (let i = 0; i < tutors.length; i++) {
     const tutor = tutors[i];
-    const distance = Number(tutor.distance_km || 0).toFixed(1);
     const tutorPhone = String(tutor.tutor_phone || tutor.phone || '');
     const alreadyInSmsList = tutorSmsArray.includes(tutorPhone);
 
@@ -266,21 +194,16 @@ function renderAreaTutors(tutors, tutorSmsArray, append, disableSelection) {
         <div>
           <p class="text-muted mb-0">${tutor.tutor_location || ''}</p>
           <p class="text-muted mb-0"><b>${tutor.tutor_city || ''}</b></p>
-          <p class="text-success mb-0">${distance} km by road</p>
         </div>
         <div class="checkbox-wrapper-13">
-          <input class="areaTutorCheckbox" type="checkbox" name="area_t_ids" value="${tutor.tutor_id}" ${alreadyInSmsList ? '' : 'checked'} ${disableSelection ? 'disabled' : ''}>
+          <input class="areaTutorCheckbox" type="checkbox" name="area_t_ids" value="${tutor.tutor_id}" ${alreadyInSmsList ? '' : 'checked'}>
         </div>
       </div>
     `;
   }
 
-  if (append) {
-    $('#areaTutorsDiv').append(html);
-  } else {
-    $('#areaTutorsDiv').html(html);
-    $('#areaSelectAll').prop('checked', true);
-  }
+  $('#areaTutorsDiv').html(html);
+  $('#areaSelectAll').prop('checked', true);
 }
 
 function runAreaSearch() {
@@ -297,11 +220,11 @@ function runAreaSearch() {
       _token: '{{ csrf_token() }}'
     },
     beforeSend: function () {
-      $('#areaTutorsDiv').html('<p class="text-muted">Checking driving-route distances...</p>');
+      $('#areaTutorsDiv').html('<p class="text-muted">Searching for matching tutors...</p>');
       $('#areaTutorCount').text('Searching...');
       $('#areaTutorSendSms button[type="submit"]').prop('disabled', true);
     },
-    success: async function (response) {
+    success: function (response) {
       if (!response.status) {
         $('#areaTutorsDiv').html('<p class="text-danger">' + (response.message || 'No tutors found.') + '</p>');
         $('#areaTutorCount').text('0 tutors found');
@@ -310,46 +233,23 @@ function runAreaSearch() {
       }
 
       let tutors = response.tutors || [];
-      let verifiedTutors = [];
       const tutorSmsArray = Array.isArray(response.tutor_sms)
         ? response.tutor_sms.map(function (phone) { return String(phone); })
         : [];
-      $('#areaTutorsDiv').html(
-        '<p class="text-muted" id="areaRouteStatus">Checking driving routes for ' + tutors.length + ' tutors...</p>'
-      );
 
-      try {
-        tutors = await calculateRoadDistances(
-          tutors,
-          { lat: Number(response.job_lat), lng: Number(response.job_long) },
-          Number(radius),
-          function (batchTutors, completedCount, totalCount) {
-            verifiedTutors = verifiedTutors.concat(batchTutors);
-            renderAreaTutors(batchTutors, tutorSmsArray, true, true);
-            $('#areaRouteStatus').text('Checked ' + completedCount + ' of ' + totalCount + ' tutor routes...');
-            $('#areaTutorCount').text(verifiedTutors.length + ' tutors found so far');
-          }
-        );
+      const limits = response.limits || {};
+      const limit = Number(limits[tutorType] || 200);
+      tutors.sort(function (a, b) {
+        return Number(a.distance_km) - Number(b.distance_km);
+      });
+      if (limit > 0) {
+        tutors = tutors.slice(0, limit);
+      }
 
-        const limits = response.limits || {};
-        const limit = Number(limits[tutorType] || 200);
-        tutors.sort(function (a, b) {
-          return Number(a.distance_km) - Number(b.distance_km);
-        });
-        if (limit > 0) {
-          tutors = tutors.slice(0, limit);
-        }
-
-        if (tutors.length === 0) {
-          $('#areaTutorsDiv').html('<p class="text-muted">No tutors found within this road-distance radius.</p>');
-        } else {
-          renderAreaTutors(tutors, tutorSmsArray, false, false);
-        }
-      } catch (error) {
-        $('#areaTutorsDiv').html('<p class="text-danger">' + error.message + '</p>');
-        $('#areaTutorCount').text('0 tutors found');
-        $('#areaTutorSendSms button[type="submit"]').prop('disabled', false);
-        return;
+      if (tutors.length === 0) {
+        $('#areaTutorsDiv').html('<p class="text-muted">No tutors found within this radius.</p>');
+      } else {
+        renderAreaTutors(tutors, tutorSmsArray);
       }
 
       $('#areaTutorCount').text(tutors.length + ' tutors found');
