@@ -233,7 +233,7 @@ function runAreaSearch() {
       _token: '{{ csrf_token() }}'
     },
     beforeSend: function () {
-      $('#areaTutorsDiv').html('<p class="text-muted">Searching tutors by profile location...</p>');
+      $('#areaTutorsDiv').html('<p class="text-muted">Checking driving-route distances...</p>');
       $('#areaTutorCount').text('Searching...');
     },
     success: async function (response) {
