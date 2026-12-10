@@ -1597,7 +1597,9 @@ class AllJobOfferController extends Controller
             ->selectRaw($distanceExpression . ' AS distance_km', $distanceBindings)
             ->whereNotNull('tutors.lat')
             ->whereNotNull('tutors.long')
-            ->whereBetween('tutors.lat', [$minimumLatitude, $maximumLatitude]);
+            ->whereBetween('tutors.lat', [$minimumLatitude, $maximumLatitude])
+            // Road distance cannot be shorter than the direct geographic distance; use it to reduce route lookups.
+            ->whereRaw($distanceExpression . ' <= ?', array_merge($distanceBindings, [$radiusKm]));
 
         if ($minimumLatitude > -90 && $maximumLatitude < 90) {
             $longitudeDelta = $radiusKm / (111.320 * cos(deg2rad($maximumAbsoluteLatitude)));

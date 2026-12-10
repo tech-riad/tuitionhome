@@ -171,7 +171,7 @@ function classifyAreaTutors(type) {
   runAreaSearch();
 }
 
-function calculateRoadDistances(tutors, destination, radius) {
+function calculateRoadDistances(tutors, destination, radius, onBatchComplete) {
   if (!window.google || !google.maps || !google.maps.DistanceMatrixService) {
     return Promise.reject(new Error('Google Maps could not be loaded.'));
   }
@@ -211,12 +211,54 @@ function calculateRoadDistances(tutors, destination, radius) {
           return null;
         }).filter(function (tutor) { return tutor !== null; });
 
+        onBatchComplete(indexedTutors);
         resolve(indexedTutors);
       });
     });
   })).then(function (batchesResult) {
     return batchesResult.flat();
   });
+}
+
+function renderAreaTutors(tutors, tutorSmsArray, append, disableSelection) {
+  let html = '';
+  for (let i = 0; i < tutors.length; i++) {
+    const tutor = tutors[i];
+    const distance = Number(tutor.distance_km || 0).toFixed(1);
+    const tutorPhone = String(tutor.tutor_phone || tutor.phone || '');
+    const alreadyInSmsList = tutorSmsArray.includes(tutorPhone);
+
+    html += `
+      <div class="d-flex justify-content-between align-items-start gap-3 gap-lg-0 align-items-lg-center border-bottom border-2 py-3">
+        <div>
+          <p class="text-info mb-0 fw-semibold">
+            <a href="{{ url('/admin/tutor/get-tutor') }}/${tutor.tutor_id}">
+              ${tutor.tutor_name ? tutor.tutor_name.substring(0, 25) : ''}
+            </a>
+            ${tutor.is_verified == 1 ? '<i class="bi bi-patch-check ms-1"></i>' : ''}
+            ${tutor.is_premium == 1 ? '<i class="bi bi-star-fill ms-1 text-warning"></i>' : ''}
+          </p>
+          <p class="mb-0 text-muted">${tutor.tutor_education ? tutor.tutor_education.substring(0, 25) : ''}</p>
+          <p class="mb-0 text-muted"><b>${tutor.tutor_dept ? tutor.tutor_dept.substring(0, 25) : ''}</b></p>
+        </div>
+        <div>
+          <p class="text-muted mb-0">${tutor.tutor_location || ''}</p>
+          <p class="text-muted mb-0"><b>${tutor.tutor_city || ''}</b></p>
+          <p class="text-success mb-0">${distance} km by road</p>
+        </div>
+        <div class="checkbox-wrapper-13">
+          <input class="areaTutorCheckbox" type="checkbox" name="area_t_ids" value="${tutor.tutor_id}" ${alreadyInSmsList ? '' : 'checked'} ${disableSelection ? 'disabled' : ''}>
+        </div>
+      </div>
+    `;
+  }
+
+  if (append) {
+    $('#areaTutorsDiv').append(html);
+  } else {
+    $('#areaTutorsDiv').html(html);
+    $('#areaSelectAll').prop('checked', true);
+  }
 }
 
 function runAreaSearch() {
@@ -235,15 +277,18 @@ function runAreaSearch() {
     beforeSend: function () {
       $('#areaTutorsDiv').html('<p class="text-muted">Checking driving-route distances...</p>');
       $('#areaTutorCount').text('Searching...');
+      $('#areaTutorSendSms button[type="submit"]').prop('disabled', true);
     },
     success: async function (response) {
       if (!response.status) {
         $('#areaTutorsDiv').html('<p class="text-danger">' + (response.message || 'No tutors found.') + '</p>');
         $('#areaTutorCount').text('0 tutors found');
+        $('#areaTutorSendSms button[type="submit"]').prop('disabled', false);
         return;
       }
 
       let tutors = response.tutors || [];
+      let verifiedTutors = [];
       const tutorSmsArray = Array.isArray(response.tutor_sms)
         ? response.tutor_sms.map(function (phone) { return String(phone); })
         : [];
@@ -252,7 +297,12 @@ function runAreaSearch() {
         tutors = await calculateRoadDistances(
           tutors,
           { lat: Number(response.job_lat), lng: Number(response.job_long) },
-          Number(radius)
+          Number(radius),
+          function (batchTutors) {
+            verifiedTutors = verifiedTutors.concat(batchTutors);
+            renderAreaTutors(batchTutors, tutorSmsArray, true, true);
+            $('#areaTutorCount').text(verifiedTutors.length + ' tutors found (checking remaining routes...)');
+          }
         );
 
         const limits = response.limits || {};
@@ -263,49 +313,22 @@ function runAreaSearch() {
         if (limit > 0) {
           tutors = tutors.slice(0, limit);
         }
+
+        if (tutors.length === 0) {
+          $('#areaTutorsDiv').html('<p class="text-muted">No tutors found within this road-distance radius.</p>');
+        } else {
+          renderAreaTutors(tutors, tutorSmsArray, false, false);
+        }
       } catch (error) {
         $('#areaTutorsDiv').html('<p class="text-danger">' + error.message + '</p>');
         $('#areaTutorCount').text('0 tutors found');
+        $('#areaTutorSendSms button[type="submit"]').prop('disabled', false);
         return;
       }
 
       $('#areaTutorCount').text(tutors.length + ' tutors found');
       $('#areaSendSmsCount').text(response.all_sms_number || 0);
-
-      let html = '';
-      for (let i = 0; i < tutors.length; i++) {
-        const tutor = tutors[i];
-        const distance = Number(tutor.distance_km || 0).toFixed(1);
-        const tutorPhone = String(tutor.tutor_phone || tutor.phone || '');
-        const alreadyInSmsList = tutorSmsArray.includes(tutorPhone);
-
-        html += `
-          <div class="d-flex justify-content-between align-items-start gap-3 gap-lg-0 align-items-lg-center border-bottom border-2 py-3">
-            <div>
-              <p class="text-info mb-0 fw-semibold">
-                <a href="{{ url('/admin/tutor/get-tutor') }}/${tutor.tutor_id}">
-                  ${tutor.tutor_name ? tutor.tutor_name.substring(0, 25) : ''}
-                </a>
-                ${tutor.is_verified == 1 ? '<i class="bi bi-patch-check ms-1"></i>' : ''}
-                ${tutor.is_premium == 1 ? '<i class="bi bi-star-fill ms-1 text-warning"></i>' : ''}
-              </p>
-              <p class="mb-0 text-muted">${tutor.tutor_education ? tutor.tutor_education.substring(0, 25) : ''}</p>
-              <p class="mb-0 text-muted"><b>${tutor.tutor_dept ? tutor.tutor_dept.substring(0, 25) : ''}</b></p>
-            </div>
-            <div>
-              <p class="text-muted mb-0">${tutor.tutor_location || ''}</p>
-              <p class="text-muted mb-0"><b>${tutor.tutor_city || ''}</b></p>
-              <p class="text-success mb-0">${distance} km from job</p>
-            </div>
-            <div class="checkbox-wrapper-13">
-              <input class="areaTutorCheckbox" type="checkbox" name="area_t_ids" value="${tutor.tutor_id}" ${alreadyInSmsList ? '' : 'checked'}>
-            </div>
-          </div>
-        `;
-      }
-
-      $('#areaTutorsDiv').html(html);
-      $('#areaSelectAll').prop('checked', true);
+      $('#areaTutorSendSms button[type="submit"]').prop('disabled', false);
     },
     error: function (xhr) {
       const message = xhr.responseJSON && xhr.responseJSON.message
@@ -313,6 +336,7 @@ function runAreaSearch() {
         : 'Area search failed. Please try again.';
       $('#areaTutorsDiv').html('<p class="text-danger">' + message + '</p>');
       $('#areaTutorCount').text('Search failed');
+      $('#areaTutorSendSms button[type="submit"]').prop('disabled', false);
     }
   });
 }
