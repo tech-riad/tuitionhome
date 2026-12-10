@@ -324,7 +324,7 @@
                             </div>
                             <div class="modal-body text-center">
                                 @if ($previewIsVideo)
-                                    <video controls class="w-100" style="max-height: 75vh;">
+                                    <video controls autoplay muted playsinline class="w-100" style="max-height: 75vh;">
                                         <source src="{{ $previewUrl }}">
                                         Your browser does not support video playback.
                                     </video>
@@ -382,6 +382,17 @@
         });
 
         document.querySelectorAll('.popup-media-modal').forEach(function (modal) {
+            modal.addEventListener('shown.bs.modal', function () {
+                modal.querySelectorAll('video').forEach(function (video) {
+                    var playback = video.play();
+                    if (playback && typeof playback.catch === 'function') {
+                        playback.catch(function (error) {
+                            console.warn('Popup preview video could not autoplay.', error);
+                        });
+                    }
+                });
+            });
+
             modal.addEventListener('hidden.bs.modal', function () {
                 modal.querySelectorAll('video').forEach(function (video) {
                     video.pause();
