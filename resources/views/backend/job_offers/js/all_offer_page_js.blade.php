@@ -183,37 +183,59 @@ function calculateRoadDistances(tutors, destination, radius, onBatchComplete) {
     batches.push(tutors.slice(i, i + 25));
   }
 
+  let completedCount = 0;
   return Promise.all(batches.map(function (batch) {
     return new Promise(function (resolve, reject) {
-      distanceService.getDistanceMatrix({
-        origins: batch.map(function (tutor) {
-          return new google.maps.LatLng(Number(tutor.lat || 0), Number(tutor.long || 0));
-        }),
-        destinations: [new google.maps.LatLng(destination.lat, destination.lng)],
-        travelMode: google.maps.TravelMode.DRIVING,
-        unitSystem: google.maps.UnitSystem.METRIC,
-      }, function (response, status) {
-        if (status !== google.maps.DistanceMatrixStatus.OK) {
-          reject(new Error('Road distance search failed.'));
-          return;
+      let settled = false;
+      const timeout = setTimeout(function () {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Road distance request timed out. Check Google Maps API access and try again.'));
         }
+      }, 20000);
 
-        const indexedTutors = batch.map(function (tutor, index) {
-          const element = response.rows[index] && response.rows[index].elements[0];
-          if (!element || element.status !== 'OK') {
+      try {
+        distanceService.getDistanceMatrix({
+          origins: batch.map(function (tutor) {
+            return new google.maps.LatLng(Number(tutor.lat || 0), Number(tutor.long || 0));
+          }),
+          destinations: [new google.maps.LatLng(destination.lat, destination.lng)],
+          travelMode: google.maps.TravelMode.DRIVING,
+          unitSystem: google.maps.UnitSystem.METRIC,
+        }, function (response, status) {
+          if (settled) {
+            return;
+          }
+
+          settled = true;
+          clearTimeout(timeout);
+          if (status !== google.maps.DistanceMatrixStatus.OK) {
+            reject(new Error('Road distance lookup failed (' + status + ').'));
+            return;
+          }
+
+          const indexedTutors = batch.map(function (tutor, index) {
+            const element = response.rows[index] && response.rows[index].elements[0];
+            if (!element || element.status !== 'OK') {
+              return null;
+            }
+
+            const distanceKm = element.distance.value / 1000;
+            if (distanceKm <= radius) {
+              return Object.assign({}, tutor, { distance_km: distanceKm });
+            }
             return null;
-          }
+          }).filter(function (tutor) { return tutor !== null; });
 
-          const distanceKm = element.distance.value / 1000;
-          if (distanceKm <= radius) {
-            return Object.assign({}, tutor, { distance_km: distanceKm });
-          }
-          return null;
-        }).filter(function (tutor) { return tutor !== null; });
-
-        onBatchComplete(indexedTutors);
-        resolve(indexedTutors);
-      });
+          completedCount += batch.length;
+          onBatchComplete(indexedTutors, completedCount, tutors.length);
+          resolve(indexedTutors);
+        });
+      } catch (error) {
+        clearTimeout(timeout);
+        settled = true;
+        reject(error);
+      }
     });
   })).then(function (batchesResult) {
     return batchesResult.flat();
@@ -292,16 +314,20 @@ function runAreaSearch() {
       const tutorSmsArray = Array.isArray(response.tutor_sms)
         ? response.tutor_sms.map(function (phone) { return String(phone); })
         : [];
+      $('#areaTutorsDiv').html(
+        '<p class="text-muted" id="areaRouteStatus">Checking driving routes for ' + tutors.length + ' tutors...</p>'
+      );
 
       try {
         tutors = await calculateRoadDistances(
           tutors,
           { lat: Number(response.job_lat), lng: Number(response.job_long) },
           Number(radius),
-          function (batchTutors) {
+          function (batchTutors, completedCount, totalCount) {
             verifiedTutors = verifiedTutors.concat(batchTutors);
             renderAreaTutors(batchTutors, tutorSmsArray, true, true);
-            $('#areaTutorCount').text(verifiedTutors.length + ' tutors found (checking remaining routes...)');
+            $('#areaRouteStatus').text('Checked ' + completedCount + ' of ' + totalCount + ' tutor routes...');
+            $('#areaTutorCount').text(verifiedTutors.length + ' tutors found so far');
           }
         );
 
